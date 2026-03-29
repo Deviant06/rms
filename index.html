@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Signal Studio</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="backdrop backdrop-one" aria-hidden="true"></div>
+    <div class="backdrop backdrop-two" aria-hidden="true"></div>
+
+    <main class="page-shell">
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">Qualitative Research Workspace</p>
+          <h1>Turn interview responses into first-cycle codes.</h1>
+          <p class="hero-text">
+            Paste interview responses, separate participants with
+            <code>---</code>, and run a first-cycle coding pass using only
+            <code>descriptive</code>, <code>process</code>,
+            <code>In Vivo</code>, and <code>emotion</code> codes.
+          </p>
+        </div>
+
+        <div class="hero-panel">
+          <div class="stat-card">
+            <span class="stat-label">Designed for</span>
+            <strong>Discovery calls, interviews, and feedback rounds</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Output</span>
+            <strong>Coded excerpts, code summaries, and themes synthesized from those codes</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="workspace-grid">
+        <section class="panel input-panel">
+          <div class="panel-header">
+            <div>
+              <p class="panel-kicker">Input</p>
+              <h2>Interview Responses</h2>
+            </div>
+            <div class="button-row">
+              <button id="sample-button" class="ghost-button" type="button">
+                Load Sample
+              </button>
+              <button id="clear-button" class="ghost-button" type="button">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <label class="field-label" for="response-input">
+            Paste one participant per section. Use <code>---</code> between
+            responses.
+          </label>
+          <textarea
+            id="response-input"
+            class="response-input"
+            spellcheck="false"
+            placeholder="Participant 1: I spend too much time switching between tools, and it makes handoffs messy.
+---
+Participant 2: I love the mission, but it is hard to know who owns what when issues come up.
+---
+Participant 3: Customers want faster updates, but our process still feels manual."
+          ></textarea>
+
+          <div class="controls">
+            <button id="analyze-button" class="primary-button" type="button">
+              Run Coding Pass
+            </button>
+            <p id="status-text" class="status-text" aria-live="polite">
+              Ready when you are.
+            </p>
+          </div>
+        </section>
+
+        <section class="panel output-panel">
+          <div class="panel-header">
+            <div>
+              <p class="panel-kicker">Output</p>
+              <h2>First-Cycle Coding Output</h2>
+            </div>
+            <button id="copy-button" class="ghost-button" type="button">
+              Copy Summary
+            </button>
+          </div>
+
+          <div id="empty-state" class="empty-state">
+            <p class="empty-title">No coding pass yet</p>
+            <p>
+              Add interview responses on the left, then run the coding pass to
+              generate descriptive, process, In Vivo, and emotion codes.
+            </p>
+          </div>
+
+          <div id="results" class="results hidden">
+            <section class="summary-strip">
+              <article class="summary-card">
+                <span class="summary-label">Responses</span>
+                <strong id="responses-count">0</strong>
+              </article>
+              <article class="summary-card">
+                <span class="summary-label">Excerpts</span>
+                <strong id="excerpts-count">0</strong>
+              </article>
+              <article class="summary-card">
+                <span class="summary-label">Codes</span>
+                <strong id="codes-count">0</strong>
+              </article>
+            </section>
+
+            <section class="results-section">
+              <div class="section-heading">
+                <h3>Executive Summary</h3>
+              </div>
+              <div id="executive-summary" class="executive-summary"></div>
+            </section>
+
+            <section class="results-section">
+              <div class="section-heading">
+                <h3>Coding Methods</h3>
+              </div>
+              <div id="method-grid" class="method-grid"></div>
+            </section>
+
+            <section class="results-section">
+              <div class="section-heading">
+                <h3>Theme Synthesis</h3>
+              </div>
+              <div id="themes-grid" class="themes-grid"></div>
+            </section>
+
+            <section class="results-section">
+              <div class="section-heading">
+                <h3>Coded Excerpts</h3>
+              </div>
+              <div id="excerpt-list" class="excerpt-list"></div>
+            </section>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
