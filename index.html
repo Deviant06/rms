@@ -16,10 +16,10 @@
           <p class="eyebrow">Qualitative Research Workspace</p>
           <h1>Turn interview responses into first-cycle codes.</h1>
           <p class="hero-text">
-            Paste interview responses, separate participants with
-            <code>---</code>, and run a first-cycle coding pass using only
-            <code>descriptive</code>, <code>process</code>,
-            <code>In Vivo</code>, and <code>emotion</code> codes.
+            Paste interview responses or upload a response table, then run a
+            first-cycle coding pass using only <code>descriptive</code>,
+            <code>process</code>, <code>In Vivo</code>, and
+            <code>emotion</code> codes.
           </p>
         </div>
 
@@ -46,6 +46,9 @@
               <button id="sample-button" class="ghost-button" type="button">
                 Load Sample
               </button>
+              <button id="upload-button" class="ghost-button" type="button">
+                Upload Table
+              </button>
               <button id="clear-button" class="ghost-button" type="button">
                 Clear
               </button>
@@ -53,9 +56,38 @@
           </div>
 
           <label class="field-label" for="response-input">
-            Paste one participant per section. Use <code>---</code> between
-            responses.
+            Paste one participant per section, use <code>---</code> between
+            responses, or import a <code>.csv</code>/<code>.tsv</code> table.
           </label>
+          <input
+            id="table-file-input"
+            type="file"
+            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+            hidden
+          />
+          <div class="import-panel">
+            <p class="import-title">Table import</p>
+            <p class="import-text">
+              Upload spreadsheet exports from Excel or Google Sheets. The app
+              will detect the response column, convert each row into a response
+              block, and start the thematic coding pass automatically.
+            </p>
+            <p id="import-meta" class="import-meta">
+              Supported response headers include <code>response</code>,
+              <code>answer</code>, <code>feedback</code>, <code>comment</code>,
+              and <code>quote</code>.
+            </p>
+          </div>
+          <div class="engine-panel">
+            <div class="engine-row">
+              <span id="engine-badge" class="engine-badge engine-badge-muted">
+                Checking AI
+              </span>
+              <p id="engine-description" class="engine-description">
+                This app can use a local coding engine or an AI-enhanced coding engine.
+              </p>
+            </div>
+          </div>
           <textarea
             id="response-input"
             class="response-input"
@@ -64,7 +96,12 @@
 ---
 Participant 2: I love the mission, but it is hard to know who owns what when issues come up.
 ---
-Participant 3: Customers want faster updates, but our process still feels manual."
+Participant 3: Customers want faster updates, but our process still feels manual.
+
+Or paste a table like:
+participant,response
+P1,I spend too much time switching between tools.
+P2,Customers want faster updates but the process is manual."
           ></textarea>
 
           <div class="controls">
@@ -82,6 +119,9 @@ Participant 3: Customers want faster updates, but our process still feels manual
             <div>
               <p class="panel-kicker">Output</p>
               <h2>First-Cycle Coding Output</h2>
+              <p id="results-source" class="results-source">
+                Results will show which coding engine produced them.
+              </p>
             </div>
             <button id="copy-button" class="ghost-button" type="button">
               Copy Summary

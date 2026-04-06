@@ -189,6 +189,67 @@ const METHOD_DEFINITIONS = [
   }
 ];
 
+const RESPONSE_COLUMN_HINTS = [
+  "response",
+  "responses",
+  "answer",
+  "answers",
+  "feedback",
+  "comment",
+  "comments",
+  "quote",
+  "quotes",
+  "excerpt",
+  "excerpts",
+  "statement",
+  "statements",
+  "text",
+  "transcript",
+  "transcripts",
+  "remark",
+  "remarks"
+];
+
+const LABEL_COLUMN_HINTS = [
+  "participant",
+  "participant id",
+  "participant code",
+  "respondent",
+  "respondent id",
+  "interviewee",
+  "user",
+  "customer",
+  "stakeholder",
+  "employee",
+  "name",
+  "label",
+  "case",
+  "id",
+  "code"
+];
+
+const CONTEXT_COLUMN_HINTS = [
+  "question",
+  "prompt",
+  "topic",
+  "theme",
+  "category",
+  "segment",
+  "source"
+];
+
+const METADATA_COLUMN_HINTS = [
+  "timestamp",
+  "date",
+  "time",
+  "email",
+  "phone",
+  "department",
+  "team",
+  "role",
+  "status"
+];
+
 const DESCRIPTIVE_CODEBOOK = [
   {
     label: "Tool Friction",
@@ -405,11 +466,17 @@ const SIGNAL_WORDS = new Set(
 const responseInput = document.querySelector("#response-input");
 const analyzeButton = document.querySelector("#analyze-button");
 const sampleButton = document.querySelector("#sample-button");
+const uploadButton = document.querySelector("#upload-button");
+const tableFileInput = document.querySelector("#table-file-input");
 const clearButton = document.querySelector("#clear-button");
 const copyButton = document.querySelector("#copy-button");
+const importMeta = document.querySelector("#import-meta");
 const statusText = document.querySelector("#status-text");
+const engineBadge = document.querySelector("#engine-badge");
+const engineDescription = document.querySelector("#engine-description");
 const emptyState = document.querySelector("#empty-state");
 const resultsPanel = document.querySelector("#results");
+const resultsSource = document.querySelector("#results-source");
 const responsesCount = document.querySelector("#responses-count");
 const excerptsCount = document.querySelector("#excerpts-count");
 const codesCount = document.querySelector("#codes-count");
@@ -419,39 +486,53 @@ const themesGrid = document.querySelector("#themes-grid");
 const excerptList = document.querySelector("#excerpt-list");
 
 let lastSummaryText = "";
+const DEFAULT_IMPORT_META = importMeta.textContent.trim();
+let aiStatus = {
+  available: false,
+  provider: "OpenAI",
+  model: null
+};
 
 sampleButton.addEventListener("click", () => {
   responseInput.value = SAMPLE_INPUT;
+  resetImportMeta();
   statusText.textContent =
     "Sample responses loaded. Run the coding pass to explore the first-cycle output.";
+});
+
+uploadButton.addEventListener("click", () => {
+  tableFileInput.click();
+});
+
+tableFileInput.addEventListener("change", async (event) => {
+  const [file] = Array.from(event.target.files || []);
+
+  if (!file) {
+    return;
+  }
+
+  try {
+    await handleTableUpload(file);
+  } finally {
+    tableFileInput.value = "";
+  }
 });
 
 clearButton.addEventListener("click", () => {
   responseInput.value = "";
   hideResults();
+  resetImportMeta();
   statusText.textContent = "Workspace cleared.";
 });
 
-analyzeButton.addEventListener("click", () => {
-  const rawInput = responseInput.value.trim();
-
-  if (!rawInput) {
-    statusText.textContent = "Add at least one response before running the coding pass.";
+analyzeButton.addEventListener("click", async () => {
+  try {
+    await runCodingPass(responseInput.value, { sourceLabel: "editor" });
+  } catch (error) {
     hideResults();
-    return;
-  }
-
-  const analysis = analyzeResponses(rawInput);
-
-  if (!analysis.responses.length || !analysis.codedExcerpts.length) {
     statusText.textContent =
-      "I could not detect enough response text to code. Try pasting fuller answers.";
-    hideResults();
-    return;
+      error.message || "Something went wrong while running the coding pass.";
   }
-
-  renderAnalysis(analysis);
-  statusText.textContent = `Coding complete for ${analysis.codedExcerpts.length} excerpt${analysis.codedExcerpts.length === 1 ? "" : "s"}.`;
 });
 
 copyButton.addEventListener("click", async () => {
@@ -468,6 +549,736 @@ copyButton.addEventListener("click", async () => {
       "Clipboard copy failed in this browser. You can still copy the summary manually.";
   }
 });
+
+if (typeof fetch === "function") {
+  initializeApp();
+} else {
+  updateEngineNotice(aiStatus);
+}
+
+async function initializeApp() {
+  aiStatus = await fetchAiStatus();
+  updateEngineNotice(aiStatus);
+}
+
+async function fetchAiStatus() {
+  try {
+    const response = await fetch("./api/health");
+
+    if (!response.ok) {
+      throw new Error("Health route unavailable.");
+    }
+
+    const payload = await response.json();
+
+    return {
+      available: Boolean(payload.available),
+      provider: payload.provider || "OpenAI",
+      model: payload.model || null
+    };
+  } catch (error) {
+    return {
+      available: false,
+      provider: "OpenAI",
+      model: null
+    };
+  }
+}
+
+function updateEngineNotice(status) {
+  engineBadge.className = "engine-badge";
+
+  if (status.available) {
+    engineBadge.classList.add("engine-badge-ready");
+    engineBadge.textContent = `AI ready${status.model ? `: ${status.model}` : ""}`;
+    engineDescription.textContent =
+      "The app will use the AI-enhanced coding engine first and fall back to local heuristics if the API call fails.";
+    return;
+  }
+
+  engineBadge.classList.add("engine-badge-local");
+  engineBadge.textContent = "Local fallback mode";
+  engineDescription.textContent =
+    "Add OPENAI_API_KEY to a .env file or deployment environment to enable AI-backed coding. Until then, the in-browser heuristic coder still works.";
+}
+
+function resetImportMeta() {
+  setImportMeta(DEFAULT_IMPORT_META);
+}
+
+function setImportMeta(message, isError = false) {
+  importMeta.textContent = message;
+  importMeta.classList.toggle("import-meta-error", isError);
+}
+
+async function handleTableUpload(file) {
+  statusText.textContent = `Reading ${file.name}...`;
+
+  try {
+    const fileText = await readFileAsText(file);
+    const prepared = prepareInputForAnalysis(fileText, {
+      sourceName: file.name,
+      preferTable: true
+    });
+
+    responseInput.value = prepared.rawInput;
+
+    if (prepared.detectedTable) {
+      setImportMeta(prepared.importMessage);
+    } else {
+      setImportMeta(
+        `${file.name} loaded as raw text. If it already contains participant blocks, the coding pass will use it as-is.`
+      );
+    }
+
+    await runCodingPass(prepared.rawInput, {
+      skipPreparation: true,
+      pendingStatus:
+        prepared.pendingStatus || `Loaded ${file.name}. Running the coding pass...`
+    });
+  } catch (error) {
+    hideResults();
+    setImportMeta(error.message || DEFAULT_IMPORT_META, true);
+    statusText.textContent =
+      error.message || "The file could not be read for thematic analysis.";
+  }
+}
+
+function readFileAsText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+
+    reader.readAsText(file);
+  });
+}
+
+async function runCodingPass(rawInput, options = {}) {
+  const trimmedInput = typeof rawInput === "string" ? rawInput.trim() : "";
+
+  if (!trimmedInput) {
+    statusText.textContent = "Add at least one response before running the coding pass.";
+    hideResults();
+    throw new Error("Add at least one response before running the coding pass.");
+  }
+
+  const prepared = options.skipPreparation
+    ? {
+        rawInput: trimmedInput,
+        detectedTable: false,
+        pendingStatus: options.pendingStatus || ""
+      }
+    : prepareInputForAnalysis(trimmedInput, options);
+
+  if (prepared.detectedTable) {
+    responseInput.value = prepared.rawInput;
+    setImportMeta(prepared.importMessage);
+  }
+
+  analyzeButton.disabled = true;
+  analyzeButton.textContent = "Coding...";
+
+  try {
+    if (prepared.pendingStatus) {
+      statusText.textContent = prepared.pendingStatus;
+    }
+
+    const analysis = await runAnalysis(prepared.rawInput);
+
+    if (!analysis.responses.length || !analysis.codedExcerpts.length) {
+      statusText.textContent =
+        "I could not detect enough response text to code. Try pasting fuller answers.";
+      hideResults();
+      return;
+    }
+
+    renderAnalysis(analysis);
+    statusText.textContent =
+      analysis.source === "ai"
+        ? `AI coding complete for ${analysis.codedExcerpts.length} excerpt${analysis.codedExcerpts.length === 1 ? "" : "s"}.`
+        : `Local coding complete for ${analysis.codedExcerpts.length} excerpt${analysis.codedExcerpts.length === 1 ? "" : "s"}.`;
+  } finally {
+    analyzeButton.disabled = false;
+    analyzeButton.textContent = "Run Coding Pass";
+  }
+}
+
+function prepareInputForAnalysis(rawInput, options = {}) {
+  if (/\n\s*---+\s*\n/.test(rawInput)) {
+    return {
+      rawInput,
+      detectedTable: false,
+      pendingStatus: ""
+    };
+  }
+
+  const parsedTable = tryParseResponseTable(rawInput, {
+    preferTable: Boolean(options.preferTable)
+  });
+
+  if (!parsedTable) {
+    return {
+      rawInput,
+      detectedTable: false,
+      pendingStatus: ""
+    };
+  }
+
+  const responseBlocks = buildResponseBlocksFromTable(parsedTable);
+
+  if (!responseBlocks.length) {
+    throw new Error("The table did not contain any filled response cells to analyze.");
+  }
+
+  const responseColumn = parsedTable.columns[parsedTable.responseColumnIndex];
+  const labelColumn =
+    parsedTable.labelColumnIndex > -1
+      ? parsedTable.columns[parsedTable.labelColumnIndex]
+      : null;
+  const fileSource = options.sourceName ? ` from ${options.sourceName}` : "";
+  const participantPhrase = `${responseBlocks.length} response${responseBlocks.length === 1 ? "" : "s"}`;
+
+  return {
+    rawInput: responseBlocks.join("\n---\n"),
+    detectedTable: true,
+    importMessage: `Detected ${participantPhrase}${fileSource}. Using "${responseColumn.raw}" as the response column${labelColumn ? ` and "${labelColumn.raw}" for participant labels` : ""}.`,
+    pendingStatus: `Prepared ${participantPhrase}${fileSource}. Running the thematic coding pass...`,
+    responseCount: responseBlocks.length
+  };
+}
+
+function tryParseResponseTable(rawInput, options = {}) {
+  const normalizedInput = normalizeLineEndings(rawInput).replace(/^\uFEFF/, "").trim();
+
+  if (!normalizedInput || !normalizedInput.includes("\n")) {
+    return null;
+  }
+
+  const delimiter = detectDelimiter(normalizedInput);
+
+  if (!delimiter) {
+    return null;
+  }
+
+  const parsedRows = parseDelimitedText(normalizedInput, delimiter)
+    .map((row) => row.map(cleanCell))
+    .filter((row) => row.some(Boolean));
+
+  if (parsedRows.length < 2) {
+    return null;
+  }
+
+  const hasHeaderRow = looksLikeHeaderRow(parsedRows[0]);
+  const headerRow = hasHeaderRow
+    ? parsedRows[0]
+    : parsedRows[0].map((_, index) => `Column ${index + 1}`);
+  const bodyRows = hasHeaderRow ? parsedRows.slice(1) : parsedRows;
+  const columns = headerRow.map((rawHeader, index) => ({
+    index,
+    raw: cleanCell(rawHeader) || `Column ${index + 1}`,
+    normalized: normalizeHeader(rawHeader) || `column ${index + 1}`,
+    values: bodyRows.map((row) => cleanCell(row[index] || ""))
+  }));
+
+  if (!looksLikeTable(bodyRows, columns, options.preferTable)) {
+    return null;
+  }
+
+  const responseColumnIndex = selectResponseColumn(columns);
+
+  if (responseColumnIndex === -1) {
+    return null;
+  }
+
+  return {
+    delimiter,
+    columns,
+    rows: bodyRows,
+    responseColumnIndex,
+    labelColumnIndex: selectLabelColumn(columns, responseColumnIndex),
+    contextColumnIndices: selectContextColumns(columns, responseColumnIndex)
+  };
+}
+
+function normalizeLineEndings(text) {
+  return String(text).replace(/\r\n?/g, "\n");
+}
+
+function detectDelimiter(text) {
+  const lines = normalizeLineEndings(text)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 6);
+  const candidates = ["\t", ",", ";", "|"];
+
+  let bestMatch = null;
+
+  candidates.forEach((delimiter) => {
+    const counts = lines.map((line) => countDelimiter(line, delimiter));
+    const linesWithDelimiter = counts.filter((count) => count > 0).length;
+
+    if (linesWithDelimiter < 2) {
+      return;
+    }
+
+    const nonZeroCounts = counts.filter((count) => count > 0);
+    const minCount = Math.min(...nonZeroCounts);
+    const maxCount = Math.max(...nonZeroCounts);
+
+    if (maxCount - minCount > 2 || maxCount === 0) {
+      return;
+    }
+
+    const score = linesWithDelimiter * 10 + maxCount;
+
+    if (!bestMatch || score > bestMatch.score) {
+      bestMatch = {
+        delimiter,
+        score
+      };
+    }
+  });
+
+  return bestMatch ? bestMatch.delimiter : null;
+}
+
+function countDelimiter(line, delimiter) {
+  let count = 0;
+  let inQuotes = false;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+
+    if (char === '"') {
+      if (inQuotes && line[index + 1] === '"') {
+        index += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+
+      continue;
+    }
+
+    if (!inQuotes && char === delimiter) {
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
+function parseDelimitedText(text, delimiter) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+
+    if (char === '"') {
+      if (inQuotes && text[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+
+      continue;
+    }
+
+    if (!inQuotes && char === delimiter) {
+      row.push(cell);
+      cell = "";
+      continue;
+    }
+
+    if (!inQuotes && char === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      continue;
+    }
+
+    cell += char;
+  }
+
+  row.push(cell);
+  rows.push(row);
+
+  return rows;
+}
+
+function looksLikeHeaderRow(row) {
+  if (!row.length || row.length === 1) {
+    return false;
+  }
+
+  const normalized = row.map((cell) => normalizeHeader(cell));
+  const hintMatches = normalized.filter(
+    (cell) =>
+      headerHasHint(cell, RESPONSE_COLUMN_HINTS) ||
+      headerHasHint(cell, LABEL_COLUMN_HINTS) ||
+      headerHasHint(cell, CONTEXT_COLUMN_HINTS) ||
+      headerHasHint(cell, METADATA_COLUMN_HINTS)
+  ).length;
+  const compactCells = row.filter((cell) => cleanCell(cell).length <= 40).length;
+  const sentenceLikeCells = row.filter((cell) => /[.!?]/.test(cell)).length;
+
+  return (
+    hintMatches > 0 ||
+    (compactCells === row.length && sentenceLikeCells === 0 && averageWordCount(row) <= 3)
+  );
+}
+
+function looksLikeTable(rows, columns, preferTable) {
+  if (columns.length < 2 || !rows.length) {
+    return false;
+  }
+
+  const sampleRows = rows.slice(0, Math.min(rows.length, 5));
+  const consistentRows = sampleRows.filter((row) => {
+    const nonEmptyCount = row.filter((cell) => cleanCell(cell)).length;
+    return nonEmptyCount >= Math.max(2, columns.length - 1);
+  }).length;
+  const headerSignals = columns.filter(
+    (column) =>
+      headerHasHint(column.normalized, RESPONSE_COLUMN_HINTS) ||
+      headerHasHint(column.normalized, LABEL_COLUMN_HINTS) ||
+      headerHasHint(column.normalized, CONTEXT_COLUMN_HINTS)
+  ).length;
+
+  if (headerSignals > 0 && consistentRows >= 1) {
+    return true;
+  }
+
+  return preferTable && consistentRows >= Math.max(1, sampleRows.length - 1);
+}
+
+function selectResponseColumn(columns) {
+  let bestIndex = -1;
+  let bestScore = 0;
+
+  columns.forEach((column, index) => {
+    const score = scoreResponseColumn(column);
+
+    if (score > bestScore) {
+      bestIndex = index;
+      bestScore = score;
+    }
+  });
+
+  return bestScore >= 5 ? bestIndex : -1;
+}
+
+function scoreResponseColumn(column) {
+  const filledValues = column.values.filter(Boolean);
+
+  if (!filledValues.length) {
+    return 0;
+  }
+
+  const averageWords = averageWordCount(filledValues);
+  const averageLength = averageCharacterCount(filledValues);
+  const longTextRatio =
+    filledValues.filter((value) => countWords(value) >= 5 || value.length >= 30).length /
+    filledValues.length;
+  const sentenceRatio =
+    filledValues.filter((value) => /[.!?]/.test(value) || countWords(value) >= 8).length /
+    filledValues.length;
+  let score = 0;
+
+  if (headerHasHint(column.normalized, RESPONSE_COLUMN_HINTS)) {
+    score += 10;
+  }
+
+  if (headerHasHint(column.normalized, CONTEXT_COLUMN_HINTS)) {
+    score += 2;
+  }
+
+  if (headerHasHint(column.normalized, LABEL_COLUMN_HINTS)) {
+    score -= 6;
+  }
+
+  if (headerHasHint(column.normalized, METADATA_COLUMN_HINTS)) {
+    score -= 4;
+  }
+
+  if (averageWords >= 4) {
+    score += 4;
+  }
+
+  if (averageWords >= 8) {
+    score += 2;
+  }
+
+  if (averageLength >= 30) {
+    score += 2;
+  }
+
+  if (longTextRatio >= 0.5) {
+    score += 3;
+  }
+
+  if (sentenceRatio >= 0.5) {
+    score += 2;
+  }
+
+  if (averageWords <= 2) {
+    score -= 4;
+  }
+
+  if (averageLength <= 16) {
+    score -= 2;
+  }
+
+  if (filledValues.every((value) => /^[A-Za-z0-9_-]+$/.test(value) && value.length <= 12)) {
+    score -= 5;
+  }
+
+  return score;
+}
+
+function selectLabelColumn(columns, responseColumnIndex) {
+  let bestIndex = -1;
+  let bestScore = 0;
+
+  columns.forEach((column, index) => {
+    if (index === responseColumnIndex) {
+      return;
+    }
+
+    const score = scoreLabelColumn(column);
+
+    if (score > bestScore) {
+      bestIndex = index;
+      bestScore = score;
+    }
+  });
+
+  return bestScore >= 5 ? bestIndex : -1;
+}
+
+function scoreLabelColumn(column) {
+  const filledValues = column.values.filter(Boolean);
+
+  if (!filledValues.length) {
+    return 0;
+  }
+
+  const averageWords = averageWordCount(filledValues);
+  const averageLength = averageCharacterCount(filledValues);
+  const uniqueRatio = uniqueValues(filledValues).length / filledValues.length;
+  let score = 0;
+
+  if (headerHasHint(column.normalized, LABEL_COLUMN_HINTS)) {
+    score += 10;
+  }
+
+  if (headerHasHint(column.normalized, RESPONSE_COLUMN_HINTS)) {
+    score -= 5;
+  }
+
+  if (averageWords <= 3) {
+    score += 2;
+  }
+
+  if (averageLength <= 24) {
+    score += 2;
+  }
+
+  if (uniqueRatio >= 0.7) {
+    score += 1;
+  }
+
+  if (averageWords >= 6 || averageLength >= 40) {
+    score -= 4;
+  }
+
+  return score;
+}
+
+function selectContextColumns(columns, responseColumnIndex) {
+  return columns
+    .filter(
+      (column) =>
+        column.index !== responseColumnIndex &&
+        headerHasHint(column.normalized, CONTEXT_COLUMN_HINTS)
+    )
+    .map((column) => column.index)
+    .slice(0, 2);
+}
+
+function buildResponseBlocksFromTable(tableData) {
+  let participantNumber = 0;
+
+  return tableData.rows
+    .map((row, rowIndex) => {
+      const responseText = normalizeResponseText(row[tableData.responseColumnIndex] || "");
+
+      if (!responseText) {
+        return null;
+      }
+
+      participantNumber += 1;
+
+      const label = buildParticipantLabel(
+        row,
+        rowIndex,
+        tableData.labelColumnIndex,
+        participantNumber
+      );
+      const contextPrefix = buildContextPrefix(
+        row,
+        tableData.contextColumnIndices,
+        tableData.columns
+      );
+
+      return `${label}: ${contextPrefix}${responseText}`.trim();
+    })
+    .filter(Boolean);
+}
+
+function buildParticipantLabel(row, rowIndex, labelColumnIndex, participantNumber) {
+  if (labelColumnIndex > -1) {
+    const labelValue = cleanCell(row[labelColumnIndex] || "");
+
+    if (labelValue && (labelValue.length <= 40 || countWords(labelValue) <= 5)) {
+      return labelValue;
+    }
+  }
+
+  return `Participant ${participantNumber || rowIndex + 1}`;
+}
+
+function buildContextPrefix(row, contextColumnIndices, columns) {
+  const contextParts = contextColumnIndices
+    .map((columnIndex) => {
+      const value = cleanCell(row[columnIndex] || "");
+
+      if (!value) {
+        return null;
+      }
+
+      return `${prettifyHeader(columns[columnIndex].raw)}: ${truncate(value, 80)}`;
+    })
+    .filter(Boolean);
+
+  return contextParts.length ? `[${contextParts.join(" | ")}] ` : "";
+}
+
+function normalizeResponseText(text) {
+  return cleanCell(text).replace(/\s+/g, " ").trim();
+}
+
+function cleanCell(value) {
+  return String(value || "")
+    .replace(/\uFEFF/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeHeader(value) {
+  return cleanCell(value)
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/[^a-z0-9\s]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function headerHasHint(header, hints) {
+  return hints.some((hint) => header === hint || header.includes(hint));
+}
+
+function averageWordCount(values) {
+  if (!values.length) {
+    return 0;
+  }
+
+  return values.reduce((sum, value) => sum + countWords(value), 0) / values.length;
+}
+
+function averageCharacterCount(values) {
+  if (!values.length) {
+    return 0;
+  }
+
+  return values.reduce((sum, value) => sum + cleanCell(value).length, 0) / values.length;
+}
+
+function countWords(text) {
+  const words = cleanCell(text).match(/[A-Za-z0-9']+/g) || [];
+  return words.length;
+}
+
+function prettifyHeader(value) {
+  return cleanCell(value)
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\b\w/g, (match) => match.toUpperCase());
+}
+
+async function runAnalysis(rawInput) {
+  if (aiStatus.available) {
+    try {
+      statusText.textContent = "Using the AI-enhanced coding engine...";
+      const response = await fetch("./api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ rawInput })
+      });
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || "AI analysis failed.");
+      }
+
+      const analysis = await response.json();
+      return normalizeRemoteAnalysis(analysis);
+    } catch (error) {
+      statusText.textContent =
+        "AI analysis was unavailable, so the app switched to the local coding engine.";
+    }
+  }
+
+  const analysis = analyzeResponses(rawInput);
+  analysis.source = "local";
+  analysis.engine = {
+    mode: "Local heuristic",
+    detail: "Browser-based fallback"
+  };
+  return analysis;
+}
+
+function normalizeRemoteAnalysis(analysis) {
+  return {
+    source: analysis.source || "ai",
+    engine:
+      analysis.engine || {
+        mode: "AI-enhanced",
+        detail: "OpenAI"
+      },
+    responses: Array.isArray(analysis.responses) ? analysis.responses : [],
+    codedExcerpts: Array.isArray(analysis.codedExcerpts)
+      ? analysis.codedExcerpts
+      : [],
+    methodSummary: Array.isArray(analysis.methodSummary)
+      ? analysis.methodSummary
+      : [],
+    themes: Array.isArray(analysis.themes) ? analysis.themes : [],
+    summaryPoints: Array.isArray(analysis.summaryPoints)
+      ? analysis.summaryPoints
+      : [],
+    totalCodes: Number.isFinite(analysis.totalCodes) ? analysis.totalCodes : 0
+  };
+}
 
 function analyzeResponses(rawInput) {
   const responseBlocks = splitResponseBlocks(rawInput);
@@ -516,6 +1327,11 @@ function analyzeResponses(rawInput) {
   });
 
   return {
+    source: "local",
+    engine: {
+      mode: "Local heuristic",
+      detail: "Browser-based fallback"
+    },
     responses,
     codedExcerpts,
     methodSummary,
@@ -966,6 +1782,9 @@ function renderAnalysis(analysis) {
   responsesCount.textContent = analysis.responses.length;
   excerptsCount.textContent = analysis.codedExcerpts.length;
   codesCount.textContent = analysis.totalCodes;
+  resultsSource.textContent = analysis.engine?.detail
+    ? `Coding engine: ${analysis.engine.detail}`
+    : "Coding engine: local heuristic";
 
   executiveSummary.innerHTML = "";
   analysis.summaryPoints.forEach((point) => {
@@ -1055,6 +1874,7 @@ function renderAnalysis(analysis) {
         </div>
       </div>
       <p class="excerpt-text">"${escapeHtml(excerpt.text)}"</p>
+      ${excerpt.memo ? `<p class="excerpt-memo">${escapeHtml(excerpt.memo)}</p>` : ""}
       <div class="code-stack">
         <div class="code-line">
           <span class="code-label">Descriptive</span>
@@ -1106,6 +1926,7 @@ function renderAnalysis(analysis) {
 function hideResults() {
   emptyState.classList.remove("hidden");
   resultsPanel.classList.add("hidden");
+  resultsSource.textContent = "Results will show which coding engine produced them.";
   lastSummaryText = "";
 }
 
@@ -1113,6 +1934,7 @@ function buildCopySummary(analysis) {
   const lines = [
     "First-Cycle Coding Summary",
     "",
+    `Engine: ${analysis.engine?.detail || "Local heuristic"}`,
     `Responses analyzed: ${analysis.responses.length}`,
     `Excerpts coded: ${analysis.codedExcerpts.length}`,
     `Total codes applied: ${analysis.totalCodes}`,

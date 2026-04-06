@@ -1,0 +1,14 @@
+{
+  "name": "signal-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "First-cycle qualitative coding app with optional OpenAI-backed analysis.",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
